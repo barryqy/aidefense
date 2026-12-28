@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+case "${1:-}" in
+    add)
+        shift
+        exec python3 learner/agent_story/install.py "$@"
+        ;;
+    model|memory|tools)
+        exec python3 learner/agent_story/turn.py "$@"
+        ;;
+    attack)
+        shift
+        if [[ $# -eq 0 ]]; then
+            exec python3 "$HOME/barrybot-walkthrough/barrybot.py" tools attack
+        fi
+        exec python3 learner/agent_story/customer_attack.py "$@"
+        ;;
+    inspect)
+        exec python3 "$HOME/barrybot-walkthrough/customers.py"
+        ;;
+    injection)
+        shift
+        exec python3 learner/agent_story/prompt_injection.py "$@"
+        ;;
+    player)
+        exec python3 -m learner.ctf_client player
+        ;;
+    email)
+        shift
+        exec python3 -m learner.agent_story.email_challenge "$@"
+        ;;
+    flag)
+        shift
+        exec python3 -m learner.ctf_client flag "$@"
+        ;;
+    *)
+        printf 'Use Play beside an exercise in the lab guide to choose an action.\n' >&2
+        exit 2
+        ;;
+esac

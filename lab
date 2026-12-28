@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+ticket() {
+    uv run --locked --python 3.11 python learner/ticket_agent.py --format text "$@"
+}
+
+practice() {
+    python3 learner/security_lab.py --format text "$@"
+}
+
+case "${1:-}" in
+    player|challenge)
+        python3 -m learner.ctf_client "$@"
+        ;;
+    red-team)
+        shift
+        python3 -m learner.red_team "$@"
+        ;;
+    mcp)
+        shift
+        python3 -m learner.mcp_lab "$@"
+        ;;
+    check-demo|try-prompts|try-safe-prompt|try-prompt-injection|try-fictional-ssn|\
+    compare-protection|try-gateway-prompts|show-live-decision)
+        python3 learner/aid_runner.py "$1"
+        ;;
+    review-workspace)
+        practice inventory
+        printf '\n'
+        practice policy
+        ;;
+    scan-model-files) practice scans --asset model ;;
+    review-model-repository)
+        practice scans --asset repository
+        printf '\n'
+        practice scans --asset repository --candidate revised
+        ;;
+    check-ticket) ticket --case safe --mode monitor ;;
+    find-assets) practice inventory ;;
+    spot-the-leak) ticket --case tool-leak --mode monitor ;;
+    protect-ticket-replies)
+        ticket --case tool-leak --mode enforce
+        printf '\n'
+        ticket --case safe --mode enforce
+        ;;
+    test-security-checks)
+        ticket --case injection --mode enforce
+        printf '\n'
+        ticket --case response-leak --mode enforce
+        ;;
+    test-an-outage) ticket --case outage --mode enforce ;;
+    review-policy) practice policy ;;
+    compare-gateway)
+        practice gateway --mode monitor
+        printf '\n'
+        practice gateway --mode enforce
+        ;;
+    list-alerts|list-events) practice events ;;
+    follow-the-alert) practice events --id EVT-210 ;;
+    test-release) practice validation ;;
+    review-downloads) practice scans ;;
+    hold-release) practice release --decision hold ;;
+    start-pilot) practice release --decision pilot ;;
+    review-the-fix)
+        practice validation --candidate revised
+        printf '\n'
+        practice scans --candidate revised
+        printf '\n'
+        practice release --candidate revised --decision pilot
+        ;;
+    *)
+        printf 'Use Play beside an exercise in the lab guide to choose an activity.\n' >&2
+        exit 2
+        ;;
+esac
