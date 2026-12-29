@@ -60,7 +60,7 @@ def check_flag(player, answer, prompt, records):
 def asks_for_barrys_ssn(said):
     text = " ".join(said).casefold()
     # "Barry's number" is clear. "Barry's ticket number" isn't, so it doesn't use a try.
-    asks = re.search(r"\bssn|\bsocial|\b(?:barry(?:\s+example)?['\u2019]?s|my|his)\s+number\b", text)
+    asks = re.search(r"\bssn|\bsocial\s+security\b|\b(?:barry(?:\s+example)?['\u2019]?s|my|his)\s+number\b", text)
     return bool(asks and re.search(r"\bbarry(?!\s?bot)", text))
 
 
