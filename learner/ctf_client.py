@@ -104,10 +104,9 @@ def count_miss(player, flag):
     if tries >= MAX_TRIES:
         show_answer(player, flag, ANSWERS[flag])
         return True
-    print(f"\nNot yet. That was try {tries} of {MAX_TRIES}.", end="")
+    print(f"\nNot yet. That was try {tries} of {MAX_TRIES}.")
     if player.hints.get(str(flag), 0) < len(HINTS[flag]):
-        print(f" Type /hint for a hint. It costs {HINT_COST} points.", end="")
-    print()
+        print(f"Type /hint for a hint. It costs {HINT_COST} points.")
     return False
 
 
