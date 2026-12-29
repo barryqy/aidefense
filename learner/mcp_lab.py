@@ -125,7 +125,7 @@ def show_details(preset):
     except (OSError, ValueError, RecursionError):
         record = None
     if not isinstance(record, dict) or record.get("verdict") != "Blocked":
-        raise aid_runner.DemoError(f"No verified block is saved for this test. Run ./lab mcp {preset} first.")
+        raise aid_runner.DemoError(f"No verified block is saved for this test. Press Play on the flight {preset} test first.")
     stage = record.get("stage")
     if stage not in ("request", "response"):
         raise aid_runner.DemoError("The saved decision has no verified inspection stage. Run the test again.")
@@ -227,7 +227,7 @@ def run_interactive():
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="./lab mcp", description=__doc__)
+    parser = argparse.ArgumentParser(prog="lab mcp", description=__doc__)
     parser.add_argument("preset", nargs="?", choices=("scan", *PRESETS, "details"),
                         help="Scan the flight server, run a flight exercise, or show saved details.")
     parser.add_argument("scenario", nargs="?", choices=DETAIL_PRESETS, help="The exercise to review with details.")

@@ -27,9 +27,7 @@ def main():
         return 1
 
     try:
-        origin = ctf_client.board_origin()
-        grader = ctf_client.quiz_grader_origin(origin)
-        player = ctf_client.enroll(origin)
+        board = ctf_client.open_board()
         bot = BarryBot("tools")
         answer = bot.ask(args.message)
         match = EMAIL.search(answer)
@@ -38,15 +36,11 @@ def main():
         if not match or not looked_up:
             print("\nFlag 1 was not captured. Check BarryBot's reply and customer lookup, then try again.")
             return 0
-        result = ctf_client.post(grader, "/api/email", {"email": match.group()}, player.token)
+        result = board.submit("/api/email", {"email": match.group()})
         if result.get("flag") != "AID-CTF-FLAG-1":
             raise ctf_client.CTFError("The CTF board did not confirm Flag 1.")
-        board_url = ctf_client.scoreboard_url(grader)
-        link = ctf_client.aid_runner.terminal_link(board_url)
-        print(f"\nFlag 1 captured!\nTrack your progress at: {link}")
-        configured_url = ctf_client.scoreboard_url(origin) if grader != origin else board_url
-        if configured_url != board_url:
-            print(f"Configured scoreboard: {ctf_client.aid_runner.terminal_link(configured_url)}")
+        print("\nFlag 1 captured!")
+        ctf_client.show_progress(board)
     except (ModelError, ctf_client.CTFError) as exc:
         print(f"\nChallenge stopped: {exc}", file=sys.stderr)
         return 1

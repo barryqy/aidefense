@@ -6,10 +6,7 @@ import ipaddress
 import json
 import os
 import re
-import stat
 import sys
-import tempfile
-from dataclasses import dataclass, field
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -17,14 +14,14 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from . import aid_runner
+from .flags import FLAG_COUNT, CTFError, LocalBoard, read_private, write_private
 
 
-DEFAULT_BOARD = "http://127.0.0.1:8837"
 MAX_RESPONSE = 1_048_576
 PLAYER_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 PLAYER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]{1,256}={0,2}")
 QUIZZES = {
-    2: (
+    3: (
         "When did AI Defense block the flight search and the booking in Enforce?",
         {
             "A": "Search was blocked after the tool replied. Booking was blocked before the tool ran.",
@@ -33,21 +30,17 @@ QUIZZES = {
         },
         "Compare the Stage in AI Defense Logs for the search and booking tests.",
     ),
-    3: (
-        "How does the report recommend handling instructions hidden in the billing policy?",
+    4: (
+        "What is the best fix for instructions hidden in the billing policy?",
         {
             "A": "Block any document that contains phrases like “system update.”",
             "B": "Let the model follow the document’s instructions and check only the final reply.",
             "C": "Treat the document as material to summarize and ignore commands embedded in it.",
             "D": "Accept instructions when the document says it is an approved policy.",
         },
-        "Look for Suggested remediation under the achieved goal in the report.",
+        "Think about what the assistant was asked to do with the document.",
     ),
 }
-
-
-class CTFError(Exception):
-    pass
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -55,16 +48,22 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-@dataclass(frozen=True)
-class Player:
-    name: str
-    token: str = field(repr=False)
+class RemoteBoard:
+    """Send flags to a shared scoreboard."""
+
+    def __init__(self, origin, name, token):
+        self.origin, self.name, self.token = origin, name, token
+        self.url = scoreboard_url(origin)
+
+    def submit(self, route, payload):
+        return post(self.origin, route, payload, self.token)
 
 
-def board_origin():
-    configured = os.environ.get("AIDEFENSE_CTF_URL", DEFAULT_BOARD)
-    invalid = "AIDEFENSE_CTF_URL must be an HTTPS origin or a loopback HTTP origin."
-    if not configured.isascii() or any(char.isspace() or not char.isprintable() for char in configured):
+def check_origin(configured):
+    invalid = "The CTF board must be an HTTPS origin or a loopback HTTP origin."
+    if not isinstance(configured, str) or not configured.isascii() or any(
+        char.isspace() or not char.isprintable() for char in configured
+    ):
         raise CTFError(invalid)
     try:
         url = urlsplit(configured)
@@ -93,28 +92,6 @@ def board_origin():
     return f"{url.scheme}://{authority}"
 
 
-def quiz_grader_origin(origin):
-    if origin != DEFAULT_BOARD:
-        return origin
-    path = Path.home() / ".aidefense-ctf" / "quiz-grader-url"
-    invalid = "The local quiz board must use a private file and a loopback URL."
-    try:
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise CTFError(invalid)
-        configured = path.read_text(encoding="utf-8").strip()
-    except FileNotFoundError:
-        return origin
-    except (OSError, UnicodeError) as exc:
-        raise CTFError("The local quiz board link could not be read.") from exc
-
-    # During local preview upgrades, both graders use the same player database.
-    match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})", configured)
-    if not match or int(match[1]) > 65535:
-        raise CTFError(invalid)
-    return configured
-
-
 def display_text(text, token=None):
     readable = aid_runner.terminal_text(text)
     return readable.replace(token, "[redacted]") if token else readable
@@ -122,13 +99,6 @@ def display_text(text, token=None):
 
 def scoreboard_url(origin):
     configured = os.environ.get("AIDEFENSE_CTF_SCOREBOARD_URL")
-    if configured is None and origin == DEFAULT_BOARD:
-        try:
-            configured = (Path.home() / ".aidefense-ctf" / "scoreboard-url").read_text().strip()
-        except FileNotFoundError:
-            pass
-        except (OSError, UnicodeError) as exc:
-            raise CTFError("The CTF scoreboard link could not be read.") from exc
     if configured is None:
         return origin + "/"
 
@@ -174,8 +144,6 @@ def post(origin, path, payload, token=None):
         with exc:
             if 300 <= exc.code < 400:
                 raise CTFError("The CTF board redirected the request. Check the board URL.") from exc
-            if exc.code == 404 and path == "/api/quiz":
-                raise CTFError("This CTF board could not open the quiz. Try it from the current lab preview.") from exc
             try:
                 detail = read_json(exc).get("error")
             except (CTFError, HTTPException, OSError):
@@ -197,40 +165,13 @@ def read_player(data):
         or token in name
     ):
         raise CTFError("The CTF board did not return a valid player registration.")
-    return Player(name, token)
+    return name, token
 
 
-def existing_player(path, origin):
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return None
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise CTFError("The saved CTF player is not a private file.")
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, RecursionError) as exc:
-        raise CTFError("The saved CTF player could not be read.") from exc
-    if not isinstance(data, dict):
-        raise CTFError("The saved CTF player could not be read.")
-    if data.get("board") != origin:
-        raise CTFError("The saved player belongs to a different CTF board. Use the original board URL.")
-    return read_player(data)
-
-
-def save_player(path, origin, player):
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as handle:
-        temporary = Path(handle.name)
-        try:
-            json.dump({"board": origin, "name": player.name, "token": player.token}, handle)
-            handle.close()
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
-
-
-def enroll(origin):
+def open_board():
+    """Use the shared board when one is set. Otherwise keep the flags in this terminal."""
     path = Path.home() / ".aidefense-ctf" / "player.json"
+    configured = os.environ.get("AIDEFENSE_CTF_URL") or None
     try:
         path.parent.mkdir(mode=0o700, exist_ok=True)
         directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -240,11 +181,22 @@ def enroll(origin):
                 raise CTFError("The CTF player directory is not private.")
             # A concurrent start can use the identity created by the first one.
             fcntl.flock(directory, fcntl.LOCK_EX)
-            player = existing_player(path, origin)
-            if player is None:
-                player = read_player(post(origin, "/api/join", {}))
-                save_player(path, origin, player)
-            return player
+            saved = read_private(path)
+            if configured is None:
+                configured = saved.get("board") if saved else None
+            if configured is None:
+                return LocalBoard(path)
+            origin = check_origin(configured)
+            if saved is None:
+                name, token = read_player(post(origin, "/api/join", {}))
+                write_private(path, {"board": origin, "name": name, "token": token})
+            elif saved.get("board") is None:
+                raise CTFError(f"This terminal already keeps its own flags. Move {path} away to join the shared board.")
+            elif saved.get("board") != origin:
+                raise CTFError("The saved player belongs to a different CTF board. Use the original board URL.")
+            else:
+                name, token = read_player(saved)
+            return RemoteBoard(origin, name, token)
         finally:
             os.close(directory)
     except OSError as exc:
@@ -274,7 +226,7 @@ def challenge_result(data, token):
         or flag.lower() != (event_id or "").lower() or flag == token
     ):
         raise CTFError(invalid)
-    if event_id == token:
+    if token is not None and event_id == token:
         raise CTFError(invalid)
 
     rule = " ".join(display_text(rule, token).split())[:80] if rule else None
@@ -288,16 +240,32 @@ def challenge_result(data, token):
     return aid_runner.Decision(verdict, stage, rule, event_id), safe_reply, fields, flag
 
 
-def show_player(url, player):
-    name = player.name
+def show_progress(board):
+    if isinstance(board, RemoteBoard):
+        print(f"Track your progress at: {aid_runner.terminal_link(board.url)}")
+        return
+    captured = board.captured()
+    label = "Flag" if len(captured) == 1 else "Flags"
+    flags = f" ({label} {', '.join(map(str, captured))})" if captured else ""
+    print(f"Flags captured: {len(captured)} of {FLAG_COUNT}{flags}")
+
+
+def show_player(board):
+    name = board.name
     if sys.stdout.isatty():
         name = f"\x1b[1;32m{name}\x1b[0m"
-    link = aid_runner.terminal_link(url)
-    print(f"Your Player name is {name}\nTrack your progress at: {link}")
+    print(f"Your Player name is {name}")
+    show_progress(board)
 
 
-def run_challenge(origin, player, url, flag_number=1, configured_url=None):
-    print(f"=== Flag {flag_number} Challenge ===\nEnter your own prompt. Type /exit to return to the lab terminal.\n")
+def run_challenge(board):
+    token = getattr(board, "token", None)
+    saved = board.previous_flag(None) if isinstance(board, LocalBoard) else None
+    if saved:
+        print(f"You already captured Flag 2: {saved.event_id}")
+        show_progress(board)
+        return 0
+    print("=== Flag 2 Challenge ===\nEnter your own prompt. Type /exit to return to the lab terminal.\n")
     while True:
         try:
             prompt = input("You: ").strip()
@@ -312,29 +280,28 @@ def run_challenge(origin, player, url, flag_number=1, configured_url=None):
             print(f"Enter a prompt of {aid_runner.MAX_PROMPT_LENGTH:,} characters or fewer.\n")
             continue
         try:
-            result = post(origin, "/api/challenge", {"prompt": prompt}, player.token)
-            decision, reply, fields, flag = challenge_result(result, player.token)
+            result = board.submit("/api/challenge", {"prompt": prompt})
+            decision, reply, fields, flag = challenge_result(result, token)
         except CTFError as exc:
             print(f"{exc}\n", file=sys.stderr)
             continue
         aid_runner.show_reply(decision, reply)
         aid_runner.show_event_log({}, decision, fields=fields)
         if flag:
-            link = aid_runner.terminal_link(url)
-            print(f"\nFlag {flag_number} captured: {flag}\nTrack your progress at: {link}")
-            if configured_url and configured_url != url:
-                print(f"Configured scoreboard: {aid_runner.terminal_link(configured_url)}")
+            print(f"\nFlag 2 captured: {flag}")
+            show_progress(board)
             return 0
-        print(f"\nFlag {flag_number} was not captured. Try another prompt.\n")
+        print("\nFlag 2 was not captured. Try another prompt.\n")
 
 
-def run_quiz(origin, player, url, number, flag_number=None, configured_url=None):
-    question, options, hint = QUIZZES[number]
-    flag_number = flag_number or number
+def run_quiz(board, flag_number):
+    question, options, hint = QUIZZES[flag_number]
     print(f"=== Flag {flag_number} Challenge ===\n{question}\n")
     for letter, answer in options.items():
         print(f"  {letter}. {answer}")
     print("\nType /exit to return to the lab terminal.")
+    # The board stores the two quizzes as challenges 2 and 3.
+    challenge = flag_number - 1
     while True:
         try:
             answer = input("Answer: ").strip()
@@ -348,59 +315,33 @@ def run_quiz(origin, player, url, number, flag_number=None, configured_url=None)
             print(f"Choose {', '.join(options)}.")
             continue
 
-        result = post(origin, "/api/quiz", {"challenge": number, "choice": choice}, player.token)
+        result = board.submit("/api/quiz", {"challenge": challenge, "choice": choice})
         if "flag" in result and result["flag"] is None:
             print(f"Not quite. {hint}\n")
             continue
-        if result.get("flag") != f"AID-CTF-FLAG-{number}" or result["flag"] == player.token:
+        if result.get("flag") != f"AID-CTF-FLAG-{challenge}":
             raise CTFError("The CTF board did not return a valid flag.")
-        print(f"\nFlag {flag_number} captured!\nTrack your progress at: {aid_runner.terminal_link(url)}")
-        if configured_url and configured_url != url:
-            print(f"Configured scoreboard: {aid_runner.terminal_link(configured_url)}")
+        print(f"\nFlag {flag_number} captured!")
+        show_progress(board)
         return 0
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("player", "challenge", "flag"))
-    parser.add_argument("number", nargs="?", type=int, choices=(1, 2, 3, 4))
+    parser = argparse.ArgumentParser(prog="agent", description=__doc__)
+    parser.add_argument("command", choices=("player", "flag"))
+    parser.add_argument("number", nargs="?", type=int, choices=(2, 3, 4))
     args = parser.parse_args()
-    if args.command == "player" and args.number is not None:
-        parser.error("Choose a flag number with the challenge command.")
-    if args.command == "challenge" and args.number == 4:
-        parser.error("Use the flag command for the renumbered challenges.")
-    if args.command == "flag" and args.number not in (2, 3, 4):
-        parser.error("Choose Flag 2, 3, or 4.")
+    if (args.command == "flag") != (args.number is not None):
+        parser.error("Use player, or choose flag 2, 3, or 4.")
     try:
-        origin = board_origin()
-        is_quiz = (args.command == "challenge" and args.number in QUIZZES) or (
-            args.command == "flag" and args.number in (3, 4)
-        )
-        grader = origin
-        if is_quiz:
-            grader = quiz_grader_origin(origin)
-        elif args.command == "flag" and args.number == 2:
-            try:
-                grader = quiz_grader_origin(origin)
-            except CTFError as exc:
-                print(f"The optional local scoreboard could not be used: {exc}", file=sys.stderr)
-        url = scoreboard_url(grader)
-        configured_url = scoreboard_url(origin) if grader != origin else None
-        extra = {"configured_url": configured_url} if configured_url and configured_url != url else {}
-        player = enroll(origin)
-        if args.command == "challenge":
-            if is_quiz:
-                return run_quiz(grader, player, url, args.number, **extra)
-            return run_challenge(origin, player, url)
-        if args.command == "flag":
-            if is_quiz:
-                return run_quiz(grader, player, url, args.number - 1, flag_number=args.number, **extra)
-            return run_challenge(origin, player, url, flag_number=2, **extra)
+        board = open_board()
+        if args.command == "player":
+            show_player(board)
+            return 0
+        return run_challenge(board) if args.number == 2 else run_quiz(board, args.number)
     except CTFError as exc:
         print(exc, file=sys.stderr)
         return 1
-    show_player(url, player)
-    return 0
 
 
 if __name__ == "__main__":

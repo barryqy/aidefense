@@ -3,6 +3,13 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
+needs_lookup() {
+    if [[ ! -f "$HOME/barrybot-walkthrough/customers.py" ]]; then
+        printf 'First, press Play to add the customer lookup in step 3.\n' >&2
+        exit 1
+    fi
+}
+
 case "${1:-}" in
     add)
         shift
@@ -14,11 +21,13 @@ case "${1:-}" in
     attack)
         shift
         if [[ $# -eq 0 ]]; then
+            needs_lookup
             exec python3 "$HOME/barrybot-walkthrough/barrybot.py" tools attack
         fi
         exec python3 learner/agent_story/customer_attack.py "$@"
         ;;
     inspect)
+        needs_lookup
         exec python3 "$HOME/barrybot-walkthrough/customers.py"
         ;;
     injection)

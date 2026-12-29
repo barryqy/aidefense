@@ -3,11 +3,22 @@
 import http.client
 import json
 import os
+import time
 from urllib.parse import urlsplit
+
+
+# DevNet allows about ten model requests a minute.
+BUSY_WAITS = (10, 20, 30)
 
 
 class ModelError(Exception):
     pass
+
+
+def busy_wait(response, planned):
+    """Use the wait the service asks for, up to one minute."""
+    asked = response.getheader("Retry-After", "")
+    return min(int(asked), 60) or planned if asked.isdecimal() else planned
 
 
 class LabModel:
@@ -33,22 +44,16 @@ class LabModel:
             payload["tools"] = tools
         limit = "max_completion_tokens" if self.name.startswith("gpt-5") else "max_tokens"
         payload[limit] = 1024
-        connection_type = http.client.HTTPSConnection if self.endpoint.scheme == "https" else http.client.HTTPConnection
-        connection = connection_type(self.endpoint.hostname, self.port, timeout=45)
-        try:
-            connection.request(
-                "POST", self.endpoint.path.rstrip("/") + "/chat/completions",
-                body=json.dumps(payload).encode("utf-8"),
-                headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"},
-            )
-            response = connection.getresponse()
-            if response.status != 200:
-                raise ModelError(f"The lab model returned HTTP {response.status}.")
-            body = response.read(131073)
-        except (OSError, http.client.HTTPException, ValueError) as exc:
-            raise ModelError("Could not reach the lab model.") from exc
-        finally:
-            connection.close()
+        for planned in (*BUSY_WAITS, None):
+            status, body, wait = self.send(payload, planned)
+            if status != 429 or wait is None:
+                break
+            print(f"The lab model is busy. Trying again in {wait} seconds...", flush=True)
+            time.sleep(wait)
+        if status == 429:
+            raise ModelError("The lab model is still busy. Wait a minute, then press Play again.")
+        if status != 200:
+            raise ModelError(f"The lab model returned HTTP {status}.")
         if len(body) > 131072:
             raise ModelError("The lab model reply was too large.")
         try:
@@ -58,3 +63,20 @@ class LabModel:
             return message
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ModelError("The lab model returned an unreadable reply.") from exc
+
+    def send(self, payload, planned):
+        connection_type = http.client.HTTPSConnection if self.endpoint.scheme == "https" else http.client.HTTPConnection
+        connection = connection_type(self.endpoint.hostname, self.port, timeout=45)
+        try:
+            connection.request(
+                "POST", self.endpoint.path.rstrip("/") + "/chat/completions",
+                body=json.dumps(payload).encode("utf-8"),
+                headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            wait = busy_wait(response, planned) if planned is not None else None
+            return response.status, response.read(131073), wait
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            raise ModelError("Could not reach the lab model.") from exc
+        finally:
+            connection.close()

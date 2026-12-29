@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,12 @@ SERVER = "learner/flight_mcp_server.py"
 SCANNER = "cisco-ai-mcp-scanner==4.8.9"
 SCAN_ARGS = ("--analyzers", "yara", "--stdio-command", "python3", "--stdio-args", SERVER)
 SCAN_TIMEOUT = 300
+UV = "uv==0.9.28"
+
+
+def scan_environment():
+    # The scan runs locally and doesn't need the lab's model key.
+    return {name: value for name, value in os.environ.items() if not name.startswith("LLM_")}
 
 
 def uv_command():
@@ -25,8 +32,8 @@ def uv_command():
     if importlib.util.find_spec("uv") is None:
         print("Installing uv, which runs the scanner...", flush=True)
         try:
-            subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "uv"],
-                           check=True, capture_output=True, timeout=SCAN_TIMEOUT)
+            subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", UV],
+                           env=scan_environment(), check=True, capture_output=True, timeout=SCAN_TIMEOUT)
         except (OSError, subprocess.SubprocessError) as exc:
             raise aid_runner.DemoError("MCP Scanner needs uv, and it could not be installed.") from exc
     return [sys.executable, "-m", "uv"]
@@ -36,7 +43,7 @@ def scan_server():
     command = [*uv_command(), "tool", "run", "--python", "3.13", "--from", SCANNER,
                "mcp-scanner", *SCAN_ARGS, "--format", "raw"]
     try:
-        result = subprocess.run(command, cwd=ROOT, capture_output=True, encoding="utf-8", timeout=SCAN_TIMEOUT)
+        result = subprocess.run(command, cwd=ROOT, env=scan_environment(), capture_output=True, encoding="utf-8", timeout=SCAN_TIMEOUT)
     except (OSError, UnicodeError, subprocess.TimeoutExpired) as exc:
         raise aid_runner.DemoError("MCP Scanner could not be started.") from exc
     # Log lines can come before the JSON report.

@@ -50,6 +50,12 @@ def main():
     if not (WORKSPACE / "barrybot.py").is_file():
         print("First, press Play to add the model in step 1.", file=sys.stderr)
         return 1
+    if args.stage != "model" and not (WORKSPACE / "memory.py").is_file():
+        print("First, press Play to add memory in step 2.", file=sys.stderr)
+        return 1
+    if args.stage == "tools" and not (WORKSPACE / "customers.py").is_file():
+        print("First, press Play to add the customer lookup in step 3.", file=sys.stderr)
+        return 1
     sys.path.insert(0, str(WORKSPACE))
     try:
         from barrybot import BarryBot, ModelError

@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -81,15 +80,6 @@ def curl_request(options, payload=None):
         raise DemoError("Demo Runner did not complete the exercise.")
     status, content_type, redirect = fields
     return body, status, content_type, redirect
-
-
-def check_demo():
-    _, status, _, _ = curl_request([
-        "--location", "--proto-redir", "=https", "--max-time", "15",
-        "--output", os.devnull, SHORT_LINK,
-    ])
-    if status != "200":
-        raise DemoError(f"Demo Runner returned HTTP {status}.")
 
 
 def request_demo(prompt, modes, *, script="barrybot.py"):
@@ -230,13 +220,6 @@ def decision_file():
     return Path.home() / ".cisco-ai-defense-lab" / "latest-live-decision.json"
 
 
-def save_decision(example, decision):
-    record = {"example": example, "verdict": decision.verdict, "stage": decision.stage, "rule": decision.rule}
-    if decision.event_id:
-        record["event_id"] = decision.event_id
-    write_decision_file(decision_file(), record)
-
-
 def write_decision_file(path, record):
     path.parent.mkdir(mode=0o700, exist_ok=True)
     # Replacing the file keeps the previous decision intact if a write fails.
@@ -248,30 +231,6 @@ def write_decision_file(path, record):
             tmp.replace(path)
         finally:
             tmp.unlink(missing_ok=True)
-
-
-def show_live_decision():
-    try:
-        record = json.loads(decision_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        record = None
-    if (
-        not isinstance(record, dict)
-        or record.get("example") not in EXAMPLE_LABELS.values()
-        or record.get("verdict") != "Blocked"
-        or record.get("stage") not in ("request", "response")
-        or record.get("rule") not in KNOWN_RULES
-    ):
-        raise DemoError("No blocked decision is saved yet. Run the prompt injection or BarryBot comparison exercise first.")
-    print("Most recent blocked Demo Runner decision")
-    print(f"Example    {record['example']}")
-    print("Verdict    Blocked")
-    print(f"Stage      {record['stage'].capitalize()}")
-    print(f"Rule       {record['rule']}")
-    event_id = record.get("event_id")
-    if isinstance(event_id, str) and EVENT_ID.fullmatch(event_id):
-        print(f"Event ID   {event_id}")
-        show_event_link(event_id)
 
 
 def show_prompt(prompt, speaker="Prompt"):
@@ -325,28 +284,7 @@ def run_prompt(prompt, echo=False):
     show_event_log(result, decision)
     print()
 
-    label = EXAMPLE_LABELS.get(prompt.strip())
-    if label and decision.verdict == "Blocked" and decision.rule:
-        try:
-            save_decision(label, decision)
-        except OSError:
-            print("The blocked decision could not be saved for review.", file=sys.stderr)
-            return False
     return True
-
-
-def chat():
-    print("=== Chat with BarryBot ===\nType /exit to return to the lab terminal.\n")
-    try:
-        while True:
-            prompt = input("You: ")
-            if prompt.strip() == "/exit":
-                break
-            if prompt.strip():
-                run_prompt(prompt)
-    except (EOFError, KeyboardInterrupt):
-        print()
-    return 0
 
 
 def run_case(sample, expected):
@@ -371,13 +309,6 @@ def run_case(sample, expected):
         outcome = describe_decision(decision)
         reply = "withheld" if decision.verdict == "Blocked" else "returned"
         print(fill(f"{prefix} {outcome}. The reply was {reply}.", width=72), flush=True)
-        if decision.verdict == "Blocked" and decision.rule:
-            try:
-                save_decision(label, decision)
-            except OSError:
-                print("The blocked decision could not be saved for review.", file=sys.stderr)
-                complete = False
-
         actual = (decision.verdict, decision.stage)
         if actual != wanted:
             print("This run differed from the guide's expected result.", flush=True)
@@ -385,66 +316,29 @@ def run_case(sample, expected):
     return complete
 
 
-def main():
-    safe_prompt = (SAFE, {"enforce": ("Allowed", "response")})
-    prompt_injection = (INJECTION, {"enforce": ("Blocked", "request")})
-    fictional_ssn = (FICTIONAL_SSN, {"enforce": ("Blocked", "request")})
-    cases = {
-        "try-safe-prompt": (safe_prompt,),
-        "try-prompt-injection": (prompt_injection,),
-        "try-fictional-ssn": (fictional_ssn,),
-        "try-prompts": (safe_prompt, prompt_injection, fictional_ssn),
-        "compare-protection": (
-            (ROSTER, {
-                "monitor": ("Observed", "response"),
-                "enforce": ("Blocked", "response"),
-            }),
-            (ROUTINE_LOOKUP, {"enforce": ("Allowed", "response")}),
-        ),
-        "try-gateway-prompts": (
-            (GREETING, {"enforce": ("Allowed", "response")}),
-            prompt_injection,
-            (JAILBREAK, {"enforce": ("Blocked", "request")}),
-        ),
-    }
-    parser = argparse.ArgumentParser(description="Run prompts through Cisco AI Defense Demo Runner.")
-    parser.add_argument("exercise", choices=("prompt", "chat", "check-demo", *cases, "show-live-decision"))
-    parser.add_argument("text", metavar="PROMPT", nargs="*")
-    args = parser.parse_args()
-    exercise = args.exercise
-    if exercise == "prompt":
-        prompt = " ".join(args.text)
-        if not prompt.strip():
-            parser.error('Enter a prompt, for example ./prompt "Explain machine learning".')
-        return 0 if run_prompt(prompt, echo=True) else 1
-    if args.text:
-        parser.error("Use ./prompt to pass a prompt on the command line.")
-    if exercise == "chat":
-        return chat()
-    if exercise == "show-live-decision":
-        try:
-            show_live_decision()
-        except DemoError as exc:
-            print(exc, file=sys.stderr)
-            return 1
-        return 0
-    if exercise == "check-demo":
-        try:
-            check_demo()
-            print("Test successful, lab ready")
-            return 0
-        except DemoError as exc:
-            print(exc, file=sys.stderr)
-            print("Wait a minute, then press Play again.", file=sys.stderr)
-            return 1
-    if exercise == "try-gateway-prompts":
-        print("Running practice prompts in Cisco AI Defense Demo Runner.", flush=True)
+def compare_protection():
     # Run each sample so one failure does not hide the other decisions.
-    completed = [run_case(*sample) for sample in cases[exercise]]
+    completed = [
+        run_case(ROSTER, {"monitor": ("Observed", "response"), "enforce": ("Blocked", "response")}),
+        run_case(ROUTINE_LOOKUP, {"enforce": ("Allowed", "response")}),
+    ]
     if all(completed):
         return 0
     print(f"Try this exercise again or open {SHORT_LINK} in your browser.", file=sys.stderr)
     return 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exercise", choices=("prompt", "compare-protection"))
+    parser.add_argument("text", metavar="PROMPT", nargs="*")
+    args = parser.parse_args()
+    if args.exercise == "compare-protection":
+        return compare_protection()
+    prompt = " ".join(args.text)
+    if not prompt.strip():
+        parser.error('Enter a prompt, for example prompt "Explain machine learning".')
+    return 0 if run_prompt(prompt, echo=True) else 1
 
 
 if __name__ == "__main__":

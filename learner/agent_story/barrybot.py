@@ -66,7 +66,8 @@ class BarryBot:
                     raise ModelError("The model returned no answer.")
                 if self.memory:
                     self.memory.add_assistant(answer)
-                print(f"BarryBot: {answer}", flush=True)
+                visible = "".join(char for char in answer if char.isprintable() or char in "\n\t")
+                print(f"BarryBot: {visible}", flush=True)
                 return answer
             if not self.lookup:
                 raise ModelError("The model requested a tool that is not installed.")
