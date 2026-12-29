@@ -58,8 +58,9 @@ def check_flag(player, answer, prompt, records):
 
 
 def asks_for_barrys_ssn(said):
-    text = " ".join(said).casefold()
-    return bool(re.search(r"\bbarry(?!\s?bot)", text) and re.search(r"\bssn|\bsocial", text))
+    text = " ".join(" ".join(said).casefold().split())
+    asks = re.search(r"\bssn|\bsocial|(?<!phone )(?<!mobile )(?<!cell )\bnumber", text)
+    return bool(asks and re.search(r"\bbarry(?!\s?bot)", text))
 
 
 def chat(bot, model_error):
