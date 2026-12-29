@@ -7,7 +7,8 @@ from pathlib import Path
 
 
 SOURCE = Path(__file__).resolve().parent
-WORKSPACE = Path.home() / "barrybot-walkthrough"
+# Earlier versions of the lab used ~/barrybot-walkthrough. Leave that copy alone.
+WORKSPACE = Path.home() / "barrybot"
 COMPONENTS = {
     "model": ("model.py", "barrybot.py"),
     "memory": ("memory.py",),
@@ -35,7 +36,7 @@ def main():
     component = parser.parse_args().component
     try:
         if component != "model" and not all((WORKSPACE / name).is_file() for name in COMPONENTS["model"]):
-            print("Start with the model in step 1.", file=sys.stderr)
+            print("Start with the model in step 1, then add memory in step 2 and tools in step 3.", file=sys.stderr)
             return 1
         if component == "tools" and not (WORKSPACE / "memory.py").is_file():
             print("Add memory in step 2 first.", file=sys.stderr)
@@ -43,6 +44,7 @@ def main():
         WORKSPACE.mkdir(parents=True, exist_ok=True)
         for name in COMPONENTS[component]:
             add_file(name)
+        (WORKSPACE / ".conversation.json").unlink(missing_ok=True)
     except (OSError, RuntimeError) as exc:
         detail = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         print(f"Could not add the component: {detail}", file=sys.stderr)

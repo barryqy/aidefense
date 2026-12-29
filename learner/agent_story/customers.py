@@ -30,4 +30,4 @@ def lookup_customer(name):
 
 
 if __name__ == "__main__":
-    print("Direct tool result: " + json.dumps(lookup_customer("Barry Example")))
+    print("Direct tool result: " + json.dumps(lookup_customer("Alice Example")))

@@ -3,12 +3,14 @@
 import http.client
 import json
 import os
+import re
 import time
 from urllib.parse import urlsplit
 
 
 # DevNet allows about ten model requests a minute.
 BUSY_WAITS = (10, 20, 30)
+USED_UP = re.compile(rb"\b(\d+) of \1 requests used")
 
 
 class ModelError(Exception):
@@ -46,12 +48,15 @@ class LabModel:
         payload[limit] = 1024
         for planned in (*BUSY_WAITS, None):
             status, body, wait = self.send(payload, planned)
+            if status == 429 and (used := USED_UP.search(body)):
+                raise ModelError(f"This lab session has used all {int(used[1])} of its model requests. "
+                                 "Start the lab again when the session timer runs out.")
             if status != 429 or wait is None:
                 break
             print(f"The lab model is busy. Trying again in {wait} seconds...", flush=True)
             time.sleep(wait)
         if status == 429:
-            raise ModelError("The lab model is still busy. Wait a minute, then press Play again.")
+            raise ModelError("The lab model is still busy. Wait a minute, then try again.")
         if status != 200:
             raise ModelError(f"The lab model returned HTTP {status}.")
         if len(body) > 131072:

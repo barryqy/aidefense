@@ -19,8 +19,11 @@ cd ~/src/agent-lab
 | Command | What it does |
 | --- | --- |
 | `./agent add model` | Starts BarryBot with a model. `memory` and `tools` add the next pieces. |
-| `./agent flag 2` | Starts a flag challenge. `3` and `4` start the others. |
-| `./agent player` | Shows your player name and the flags you've captured. |
+| `./agent "your message"` | Sends a message to your BarryBot. It remembers the conversation once you add memory. |
+| `./agent prompt` | Opens a chat where you type your own messages. This is where you try for Flag 1. |
+| `./agent new` | Forgets the messages you've sent with `./agent "your message"`. |
+| `./agent flag 2` | Starts a flag challenge. `3` and `4` start two more. |
+| `./agent player` | Shows your player name, your score, and a link that adds it to the scoreboard. |
 | `./prompt "your prompt"` | Sends one prompt to Cisco AI Defense and shows the decision. |
 | `./lab compare-protection` | Compares a private roster request with a routine lookup. |
 | `./lab mcp scan` | Scans the practice MCP server for unsafe tools. |
@@ -37,7 +40,7 @@ uv run --locked --python 3.11 python learner/ticket_agent.py --format text
 
 You need Git, Bash, Python 3.10 or later, and curl. The BarryBot and red-team exercises use the model connection that the DevNet terminal provides through `LLM_BASE_URL` and `LLM_API_KEY`.
 
-Your flags are saved in `~/.aidefense-ctf` on the machine where you run the lab.
+Your score is saved in `~/.aidefense-ctf` on the machine where you run the lab. It goes on the [scoreboard](https://barrysecure.com/aidefense/ctf/) only when you open the link the terminal prints.
 
 The first MCP scan installs `uv` if it's missing, then downloads Cisco MCP Scanner.
 

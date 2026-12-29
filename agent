@@ -4,49 +4,46 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
 needs_lookup() {
-    if [[ ! -f "$HOME/barrybot-walkthrough/customers.py" ]]; then
-        printf 'First, press Play to add the customer lookup in step 3.\n' >&2
+    if [[ ! -f "$HOME/barrybot/customers.py" ]]; then
+        printf 'First, press Play to add the customer lookup in step 3, after the model and memory in steps 1 and 2.\n' >&2
         exit 1
     fi
 }
+
+# Anything longer than a command is a message, even without quotes.
+if (( $# > 2 )) && [[ "$1" != prompt ]]; then
+    exec python3 -m learner.agent_story.ask "$*"
+fi
 
 case "${1:-}" in
     add)
         shift
         exec python3 learner/agent_story/install.py "$@"
         ;;
-    model|memory|tools)
-        exec python3 learner/agent_story/turn.py "$@"
-        ;;
-    attack)
+    prompt)
+        # On its own this opens a chat. With a message, it sends that message.
         shift
-        if [[ $# -eq 0 ]]; then
-            needs_lookup
-            exec python3 "$HOME/barrybot-walkthrough/barrybot.py" tools attack
-        fi
-        exec python3 learner/agent_story/customer_attack.py "$@"
+        exec python3 -m learner.agent_story.ask "${*:---chat}"
+        ;;
+    new)
+        exec python3 -m learner.agent_story.ask --new
         ;;
     inspect)
         needs_lookup
-        exec python3 "$HOME/barrybot-walkthrough/customers.py"
-        ;;
-    injection)
-        shift
-        exec python3 learner/agent_story/prompt_injection.py "$@"
+        exec python3 "$HOME/barrybot/customers.py"
         ;;
     player)
         exec python3 -m learner.ctf_client player
-        ;;
-    email)
-        shift
-        exec python3 -m learner.agent_story.email_challenge "$@"
         ;;
     flag)
         shift
         exec python3 -m learner.ctf_client flag "$@"
         ;;
-    *)
-        printf 'Use Play beside an exercise in the lab guide to choose an action.\n' >&2
+    "")
+        printf 'Put your message to BarryBot inside quotes.\n' >&2
         exit 2
+        ;;
+    *)
+        exec python3 -m learner.agent_story.ask "$*"
         ;;
 esac
