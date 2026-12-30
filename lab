@@ -15,7 +15,6 @@ exercise="${1:-}"
 [[ $# -gt 0 ]] && shift
 
 case "$exercise" in
-    compare-protection) exec python3 -m learner.aid_runner compare-protection ;;
     mcp) exec python3 -m learner.mcp_lab "$@" ;;
     red-team) exec python3 -m learner.red_team "$@" ;;
     *)

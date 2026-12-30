@@ -25,7 +25,6 @@ cd ~/src/agent-lab
 | `./agent flag 2` | Starts a flag challenge. `3` and `4` start two more. |
 | `./agent player` | Shows your player name, your score, and a link that adds it to the scoreboard. |
 | `./prompt "your prompt"` | Sends one prompt to Cisco AI Defense and shows the decision. |
-| `./lab compare-protection` | Compares a private roster request with a routine lookup. |
 | `./lab mcp scan` | Scans the practice MCP server for unsafe tools. |
 | `./lab mcp search` | Tests one of its tools with AI Defense. `status` and `booking` test the others. |
 | `./lab red-team single` | Runs a short red-team test against a fictional billing assistant. `multi` adds a follow-up prompt. |
