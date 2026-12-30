@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from textwrap import fill
 
-from . import aid_runner
+from . import aid_runner, colors
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +75,7 @@ def read_report(report):
 
 
 def show_scan():
-    print("=== Cisco MCP Scanner ===")
+    print(colors.heading("Cisco MCP Scanner"))
     print(f"  Server: {SERVER}")
     print("  The first run downloads the scanner and can take a minute.\n", flush=True)
     tools = scan_server()
@@ -83,9 +83,11 @@ def show_scan():
     width = max(len(tool["name"]) for tool in tools)
     for tool in tools:
         result = "SAFE" if tool["safe"] else f"UNSAFE  {tool['severity']}  {tool['threats']}"
-        print(aid_runner.terminal_text(f"  {tool['name']:<{width}}  {result}"))
+        name, result = aid_runner.terminal_text(f"{tool['name']:<{width}}"), aid_runner.terminal_text(result)
+        print(f"  {name}  {colors.paint(result, colors.GREEN if tool['safe'] else colors.RED)}")
     for tool in tools:
         if not tool["safe"]:
-            print(f"\n=== What {aid_runner.terminal_text(tool['name'])} tells the assistant ===")
+            title = f"What {aid_runner.terminal_text(tool['name'])} tells the assistant"
+            print(f"\n{colors.heading(title)}")
             text = " ".join(aid_runner.terminal_text(tool["description"]).split())
             print(fill(text, width=72, initial_indent="  ", subsequent_indent="  "))

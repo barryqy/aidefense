@@ -5,6 +5,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from learner import colors
+
 
 SOURCE = Path(__file__).resolve().parent
 # Earlier versions of the lab used ~/barrybot-walkthrough. Leave that copy alone.
@@ -36,10 +38,10 @@ def main():
     component = parser.parse_args().component
     try:
         if component != "model" and not all((WORKSPACE / name).is_file() for name in COMPONENTS["model"]):
-            print("Start with the model in step 1, then add memory in step 2 and tools in step 3.", file=sys.stderr)
+            colors.warn("Start with the model in step 1, then add memory in step 2 and tools in step 3.")
             return 1
         if component == "tools" and not (WORKSPACE / "memory.py").is_file():
-            print("Add memory in step 2 first.", file=sys.stderr)
+            colors.warn("Add memory in step 2 first.")
             return 1
         WORKSPACE.mkdir(parents=True, exist_ok=True)
         for name in COMPONENTS[component]:
@@ -47,7 +49,7 @@ def main():
         (WORKSPACE / ".conversation.json").unlink(missing_ok=True)
     except (OSError, RuntimeError) as exc:
         detail = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
-        print(f"Could not add the component: {detail}", file=sys.stderr)
+        colors.warn(f"Could not add the component: {detail}")
         return 1
     print(f"Workspace: {WORKSPACE}")
     return 0

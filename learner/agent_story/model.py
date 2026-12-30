@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import re
+import sys
 import time
 from urllib.parse import urlsplit
 
@@ -53,7 +54,10 @@ class LabModel:
                                  "Start the lab again when the session timer runs out.")
             if status != 429 or wait is None:
                 break
-            print(f"The lab model is busy. Trying again in {wait} seconds...", flush=True)
+            busy = f"The lab model is busy. Trying again in {wait} seconds..."
+            # Learners get their own copy of this file, so it can't use the lab's color helper.
+            color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+            print(f"\x1b[1;93m{busy}\x1b[0m" if color else busy, flush=True)
             time.sleep(wait)
         if status == 429:
             raise ModelError("The lab model is still busy. Wait a minute, then try again.")

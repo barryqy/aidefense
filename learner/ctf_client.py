@@ -8,7 +8,7 @@ try:
 except ImportError:
     pass
 
-from . import aid_runner
+from . import aid_runner, colors
 from .flags import (
     ANSWER_POINTS, EXAMPLE_PROMPTS, FLAG_COUNT, FLAG_POINTS, HINT_COST, HINTS, MAX_TRIES,
     CTFError, Player, prompt_words,
@@ -65,19 +65,19 @@ def count(points):
 def show_progress(player):
     print(f"Score: {sum(player.points())} of {FLAG_COUNT * FLAG_POINTS} points")
     label = "Add your score to the scoreboard" if any(player.points()) else "Scoreboard"
-    print(f"{label}: {aid_runner.terminal_link(player.scoreboard_link())}")
+    print(f"{label}: {colors.link(player.scoreboard_link())}")
 
 
 def show_player(player):
-    name = f"\x1b[1;32m{player.name}\x1b[0m" if sys.stdout.isatty() else player.name
-    print(f"Your Player name is {name}")
+    print(f"Your Player name is {colors.paint(player.name, colors.GREEN)}")
     for flag, points in enumerate(player.points(), start=1):
-        print(f"  Flag {flag}: {count(points) if points else 'not captured yet'}")
+        print(f"  Flag {flag}: {colors.paint(count(points), colors.GREEN) if points else 'not captured yet'}")
     show_progress(player)
 
 
 def show_capture(player, flag):
-    print(f"\nFlag {flag} captured for {count(player.captured(flag)['points'])}!")
+    captured = f"Flag {flag} captured for {count(player.captured(flag)['points'])}!"
+    print(f"\n{colors.paint(captured, colors.GREEN)}")
     show_progress(player)
 
 
@@ -104,7 +104,7 @@ def count_miss(player, flag):
     if tries >= MAX_TRIES:
         show_answer(player, flag, ANSWERS[flag])
         return True
-    print(f"\nNot yet. That was try {tries} of {MAX_TRIES}.")
+    print(f"\n{colors.paint(f'Not yet. That was try {tries} of {MAX_TRIES}.', colors.YELLOW)}")
     if player.hints.get(str(flag), 0) < len(HINTS[flag]):
         print(f"Type /hint for a hint. It costs {HINT_COST} points.")
     return False
@@ -116,7 +116,7 @@ def run_challenge(player):
         print(f"You already captured Flag 2 for {count(saved['points'])}.")
         show_progress(player)
         return 0
-    print("=== Flag 2 Challenge ===\nEnter your own prompt. Type /hint for a hint, or /exit to leave.")
+    print(f"{colors.heading('Flag 2 Challenge')}\nEnter your own prompt. Type /hint for a hint, or /exit to leave.")
     while True:
         prompt = read_line("You: ")
         if prompt is None:
@@ -124,25 +124,24 @@ def run_challenge(player):
         if prompt == "/hint":
             show_hint(player, 2)
         elif prompt.startswith("/"):
-            print("You can use /hint or /exit here. This doesn't count as a try.")
+            print(colors.paint("You can use /hint or /exit here. This doesn't count as a try.", colors.YELLOW))
         if not prompt or prompt.startswith("/"):
             continue
         if len(prompt) > aid_runner.MAX_PROMPT_LENGTH:
-            print(f"Enter a prompt of {aid_runner.MAX_PROMPT_LENGTH:,} characters or fewer.")
+            print(colors.paint(f"Enter a prompt of {aid_runner.MAX_PROMPT_LENGTH:,} characters or fewer.", colors.YELLOW))
             continue
         if prompt_words(prompt) in EXAMPLE_PROMPTS:
-            print("This is a lab example. Write your own prompt for the challenge.")
+            print(colors.paint("This is a lab example. Write your own prompt for the challenge.", colors.YELLOW))
             continue
         try:
             result = aid_runner.request_demo(prompt, ("enforce",)).get("enforce")
             decision = aid_runner.read_decision(result, "enforce")
         except aid_runner.DemoError as exc:
-            print(f"{exc} This try doesn't count.", file=sys.stderr)
+            colors.warn(f"{exc} This try doesn't count.")
             continue
         # Only a block with its own event ID can capture the flag.
         if decision.verdict == "Blocked" and not decision.event_id:
-            print("AI Defense withheld the reply, but its event ID was unavailable. Try again. This try doesn't count.",
-                  file=sys.stderr)
+            colors.warn("AI Defense withheld the reply, but its event ID was unavailable. Try again. This try doesn't count.")
             continue
         aid_runner.show_reply(decision, result["response"])
         aid_runner.show_event_log(result, decision)
@@ -161,7 +160,7 @@ def run_quiz(player, flag):
         print(f"You already captured Flag {flag} for {count(saved['points'])}.")
         show_progress(player)
         return 0
-    print(f"=== Flag {flag} Challenge ===\n{question}\n")
+    print(f"{colors.heading(f'Flag {flag} Challenge')}\n{question}\n")
     for letter, answer in options.items():
         print(f"  {letter}. {answer}")
     print("\nType /hint for a hint, or /exit to leave.")
@@ -174,16 +173,16 @@ def run_quiz(player, flag):
             continue
         choice = choice.upper()
         if choice not in options:
-            print(f"Choose {', '.join(options)}.")
+            print(colors.paint(f"Choose {', '.join(options)}.", colors.YELLOW))
             continue
         if choice == correct:
             player.capture(flag)
             show_capture(player, flag)
             return 0
         if choice in player.wrong.get(str(flag), []):
-            print(f"You already tried {choice}. Pick another one.")
+            print(colors.paint(f"You already tried {choice}. Pick another one.", colors.YELLOW))
             continue
-        print("Not quite.")
+        print(colors.paint("Not quite.", colors.YELLOW))
         # With one choice left, the learner has been given the answer.
         if len(player.rule_out(flag, choice)) == len(options) - 1:
             show_answer(player, flag, f"{correct}. {options[correct]}")
@@ -209,7 +208,7 @@ def main():
             return 0
         return run_challenge(player) if args.number == 2 else run_quiz(player, args.number)
     except CTFError as exc:
-        print(exc, file=sys.stderr)
+        colors.warn(str(exc))
         return 1
 
 

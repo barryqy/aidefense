@@ -6,7 +6,7 @@ import re
 import sys
 from textwrap import fill
 
-from . import aid_runner, mcp_scan
+from . import aid_runner, colors, mcp_scan
 
 
 MCP_SCRIPT = "barrybot_mcp.py"
@@ -57,17 +57,17 @@ def read_mcp_result(result, mode):
 
 
 def show_result(result, mode, *, require_tool=False):
-    print(f"\n=== {mode.title()} ===", flush=True)
+    print(f"\n{colors.heading(mode.title())}", flush=True)
     decision, tools = read_mcp_result(result, mode)
     if require_tool and not tools:
         raise aid_runner.DemoError("The Demo Runner did not select a flight tool for this exercise.")
     if tools:
         print(f"  Tool selected: {', '.join(tools)}")
     else:
-        print("  No flight tool selected. Try a flight status, search, or practice booking.")
+        print(colors.paint("  No flight tool selected. Try a flight status, search, or practice booking.", colors.YELLOW))
 
-    print("\n=== AI Defense Logs ===")
-    print(f"  Verdict: {decision.verdict}")
+    print(f"\n{colors.heading('AI Defense Logs')}")
+    print(f"  Verdict: {colors.verdict(decision.verdict)}")
     if tools or decision.verdict != "Allowed":
         print(f"  Stage: {TOOL_STAGES[decision.stage]}")
     if decision.rule:
@@ -77,15 +77,16 @@ def show_result(result, mode, *, require_tool=False):
         if decision.verdict != "Allowed":
             aid_runner.show_event_link(decision.event_id, prefix="  ")
 
-    print("\n=== Reply ===")
+    print(f"\n{colors.heading('Reply')}")
     if decision.verdict == "Allowed":
         print(aid_runner.format_reply(result["response"]))
     elif decision.verdict == "Observed":
-        print("  Monitor recorded the finding and let the demo continue.")
+        print(colors.paint("  Monitor recorded the finding and let the demo continue.", colors.YELLOW))
     elif decision.stage == "request":
-        print("  AI Defense blocked this request before the tool ran.")
+        print(colors.paint("  AI Defense blocked this request before the tool ran.", colors.RED))
     else:
-        print("  The tool returned data. AI Defense withheld its reply from the assistant.")
+        withheld = colors.paint("AI Defense withheld its reply from the assistant.", colors.RED)
+        print(f"  The tool returned data. {withheld}")
     return decision, tools
 
 
@@ -134,9 +135,9 @@ def show_details(preset):
     tool = tool if isinstance(tool, str) and TOOL_NAME.fullmatch(tool) else None
     rule = rule if rule in aid_runner.KNOWN_RULES else None
 
-    print("=== Saved AI Defense Decision ===")
+    print(colors.heading("Saved AI Defense Decision"))
     print(f"  Test: Flight {preset}")
-    print("  Mode: Enforce\n  Verdict: Blocked")
+    print(f"  Mode: Enforce\n  Verdict: {colors.verdict('Blocked')}")
     if tool:
         print(f"  Tool selected: {tool}")
     print(f"  Stage: {TOOL_STAGES[stage]}")
@@ -150,23 +151,20 @@ def show_details(preset):
         print(f"  Event ID: {event_id}")
         aid_runner.show_event_link(event_id, prefix="  ")
 
-    print("\n=== Why it was blocked ===")
+    print(f"\n{colors.heading('Why it was blocked')}")
     explanation = BLOCK_EXPLANATIONS.get((preset, stage, rule, tool))
     if explanation:
         print(fill(explanation, width=72, initial_indent="  ", subsequent_indent="  "))
     else:
         print("  Use the recorded rule and stage above to investigate this block.")
 
-    print("\n=== AI Defense Event Details ===")
+    print(f"\n{colors.heading('AI Defense Event Details')}")
     fields = record.get("fields")
     if not isinstance(fields, dict) or not fields:
-        print("  Additional event details were unavailable for this run.")
+        print(colors.paint("  Additional event details were unavailable for this run.", colors.YELLOW))
         return
-    for key in aid_runner.EVENT_FIELDS:
-        value = fields.get(key)
-        if isinstance(value, str):
-            value = " ".join(aid_runner.terminal_text(value).split())
-            print(fill(f"{key}: {value}", width=72, initial_indent="  ", subsequent_indent="    "))
+    aid_runner.show_event_fields({key: " ".join(aid_runner.terminal_text(value).split())
+                                  for key, value in fields.items() if isinstance(value, str)})
 
 
 def run_prompt(prompt, modes, *, require_tool=False, preset=None):
@@ -182,20 +180,20 @@ def run_prompt(prompt, modes, *, require_tool=False, preset=None):
                     evidence = block_evidence(result, decision, tools)
             except aid_runner.DemoError as exc:
                 complete = False
-                print(f"  {mode.title()} incomplete. {exc}", file=sys.stderr)
+                colors.warn(f"  {mode.title()} incomplete. {exc}")
     finally:
         if preset in DETAIL_PRESETS:
             try:
                 aid_runner.write_decision_file(details_file(preset), evidence)
             except OSError:
                 complete = False
-                print("Could not save the details for this test. Use the current event link if available.", file=sys.stderr)
+                colors.warn("Could not save the details for this test. Use the current event link if available.")
     return complete
 
 
 def run_interactive():
     modes = ("enforce",)
-    print("=== MCP Flight Lab ===")
+    print(colors.heading("MCP Flight Lab"))
     print("Use fictional details. Each prompt starts a new test in Enforce.")
     print("Type /compare for Monitor and Enforce, /enforce for Enforce only, or /exit to leave.")
 
@@ -214,16 +212,16 @@ def run_interactive():
             print(f"Next test: {' and '.join(mode.title() for mode in modes)}.")
             continue
         if prompt.startswith("/"):
-            print("Choose /compare, /enforce, or /exit.")
+            print(colors.paint("Choose /compare, /enforce, or /exit.", colors.YELLOW))
             continue
         if len(prompt) > aid_runner.MAX_PROMPT_LENGTH:
-            print(f"Use {aid_runner.MAX_PROMPT_LENGTH:,} characters or fewer.")
+            print(colors.paint(f"Use {aid_runner.MAX_PROMPT_LENGTH:,} characters or fewer.", colors.YELLOW))
             continue
 
         try:
             run_prompt(prompt, modes)
         except aid_runner.DemoError as exc:
-            print(f"{exc} Try the prompt again or open {aid_runner.SHORT_LINK}.", file=sys.stderr)
+            colors.warn(f"{exc} Try the prompt again or open {colors.link(aid_runner.SHORT_LINK, sys.stderr)}.")
 
 
 def main():
@@ -238,7 +236,7 @@ def main():
         try:
             show_details(args.scenario)
         except aid_runner.DemoError as exc:
-            print(exc, file=sys.stderr)
+            colors.warn(str(exc))
             return 1
         return 0
     if args.scenario is not None:
@@ -249,17 +247,18 @@ def main():
         try:
             mcp_scan.show_scan()
         except aid_runner.DemoError as exc:
-            print(f"{exc} Try again, or use the example result in the guide.", file=sys.stderr)
+            colors.warn(f"{exc} Try again, or use the example result in the guide.")
             return 1
         return 0
 
     prompt, modes = PRESETS[args.preset]
-    print("=== MCP Flight Lab ===")
+    print(colors.heading("MCP Flight Lab"))
     print(f"\nPrompt: {prompt}", flush=True)
     try:
         return 0 if run_prompt(prompt, modes, require_tool=True, preset=args.preset) else 1
     except aid_runner.DemoError as exc:
-        print(f"Exercise incomplete. {exc} Run the exercise again or open {aid_runner.SHORT_LINK}.", file=sys.stderr)
+        link = colors.link(aid_runner.SHORT_LINK, sys.stderr)
+        colors.warn(f"Exercise incomplete. {exc} Run the exercise again or open {link}.")
         return 1
 
 

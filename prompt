@@ -2,4 +2,4 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-exec python3 learner/aid_runner.py prompt -- "$@"
+exec python3 -m learner.aid_runner prompt -- "$@"

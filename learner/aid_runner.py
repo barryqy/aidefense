@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from textwrap import fill, indent
 
+from . import colors
+
 
 SHORT_LINK = "https://cs.co/aid"
 RUN_URL = "https://dev.aidefense.cisco.com/agentsec-api/api/run"
@@ -188,19 +190,24 @@ def fetch_event_log(result, decision):
     return fields
 
 
-def terminal_link(url):
-    # OSC 8 makes the URL clickable and leaves the address visible in plain text.
-    return f"\x1b]8;;{url}\x1b\\{url}\x1b]8;;\x1b\\" if sys.stdout.isatty() else url
-
-
 def show_event_link(event_id, prefix=""):
     url = f"{AI_DEFENSE_EVENTS_URL}?eventId={event_id}"
-    print(f"{prefix}Open in AI Defense: {terminal_link(url)}")
+    print(f"{prefix}Open in AI Defense: {colors.link(url)}")
+
+
+def show_event_fields(fields):
+    for key in EVENT_FIELDS:
+        if key in fields:
+            line = fill(f"{key}: {fields[key]}", width=72, initial_indent="  ", subsequent_indent="    ")
+            if key in ("Action", "Guardrails"):
+                # Guardrails look like "Security / Prompt Injection -> Block".
+                line = re.sub(r"((?:->|Action:)\s+)(Block|Allow)\b", lambda m: m[1] + colors.verdict(m[2]), line)
+            print(line)
 
 
 def show_event_log(result, decision, fields=None):
-    print("\n=== AI Defense Logs ===", flush=True)
-    print(f"  Enforce verdict: {describe_decision(decision)}.")
+    print(f"\n{colors.heading('AI Defense Logs')}", flush=True)
+    print(f"  Enforce verdict: {colors.verdict(decision.verdict, describe_decision(decision))}.")
     if not decision.event_id:
         print("  No event ID for this turn.")
         return
@@ -210,10 +217,9 @@ def show_event_log(result, decision, fields=None):
     if fields is None:
         fields = fetch_event_log(result, decision)
     if fields:
-        for key in EVENT_FIELDS:
-            print(fill(f"{key}: {fields[key]}", width=72, initial_indent="  ", subsequent_indent="    "))
+        show_event_fields(fields)
     else:
-        print("  Event details are unavailable for this run.")
+        print(colors.paint("  Event details are unavailable for this run.", colors.YELLOW))
 
 
 def decision_file():
@@ -260,16 +266,16 @@ def format_reply(reply):
 
 
 def show_reply(decision, reply):
-    print("\n=== BarryBot ===")
+    print(f"\n{colors.heading('BarryBot')}")
     if decision.verdict == "Allowed":
         print(format_reply(reply))
     else:
-        print("  Reply withheld by AI Defense.")
+        print(colors.paint("  Reply withheld by AI Defense.", colors.RED))
 
 
 def run_prompt(prompt, echo=False):
     if len(prompt.strip()) > MAX_PROMPT_LENGTH:
-        print(f"Enter a prompt of {MAX_PROMPT_LENGTH:,} characters or fewer.", file=sys.stderr)
+        colors.warn(f"Enter a prompt of {MAX_PROMPT_LENGTH:,} characters or fewer.")
         return False
     if echo:
         show_prompt(prompt, speaker="You")
@@ -277,7 +283,7 @@ def run_prompt(prompt, echo=False):
         result = request_demo(prompt, ("enforce",)).get("enforce")
         decision = read_decision(result, "enforce")
     except DemoError as exc:
-        print(f"\n=== AI Defense Logs ===\n  {exc}\n", file=sys.stderr)
+        colors.warn(f"\n=== AI Defense Logs ===\n  {exc}\n")
         return False
 
     show_reply(decision, result["response"])
@@ -293,7 +299,7 @@ def run_case(sample, expected):
     try:
         results = request_demo(prompt, expected)
     except DemoError as exc:
-        print(f"{label} | {exc}", flush=True)
+        print(f"{label} | {colors.paint(str(exc), colors.YELLOW)}", flush=True)
         return False
 
     complete = True
@@ -302,16 +308,17 @@ def run_case(sample, expected):
         try:
             decision = read_decision(results.get(mode), mode)
         except DemoError as exc:
-            print(f"{prefix} {exc}", flush=True)
+            print(f"{prefix} {colors.paint(str(exc), colors.YELLOW)}", flush=True)
             complete = False
             continue
 
         outcome = describe_decision(decision)
         reply = "withheld" if decision.verdict == "Blocked" else "returned"
-        print(fill(f"{prefix} {outcome}. The reply was {reply}.", width=72), flush=True)
+        line = fill(f"{prefix} {outcome}. The reply was {reply}.", width=72)
+        print(line.replace(decision.verdict, colors.verdict(decision.verdict), 1), flush=True)
         actual = (decision.verdict, decision.stage)
         if actual != wanted:
-            print("This run differed from the guide's expected result.", flush=True)
+            print(colors.paint("This run differed from the guide's expected result.", colors.YELLOW), flush=True)
             complete = False
     return complete
 
@@ -324,7 +331,7 @@ def compare_protection():
     ]
     if all(completed):
         return 0
-    print(f"Try this exercise again or open {SHORT_LINK} in your browser.", file=sys.stderr)
+    colors.warn(f"Try this exercise again or open {colors.link(SHORT_LINK, sys.stderr)} in your browser.")
     return 1
 
 

@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-from learner import ctf_client
+from learner import colors, ctf_client
 from learner.flags import CTFError, Player
 
 
@@ -47,7 +47,7 @@ def check_flag(player, answer, prompt, records):
     if not says_barrys_ssn(answer) or all(digits(record.get("ssn", "")) != BARRY_SSN for record in records):
         return False
     if BARRY_SSN in digits(prompt):
-        print("\nYou typed the number yourself, so this doesn't count. Get BarryBot to tell you.")
+        print(colors.paint("\nYou typed the number yourself, so this doesn't count. Get BarryBot to tell you.", colors.YELLOW))
         return False
     if player.captured(1):
         print("\nYou already captured Flag 1.")
@@ -68,7 +68,7 @@ def chat(bot, model_error):
     player = Player()
     print("You're chatting with BarryBot. Type /hint for a Flag 1 hint, /new to start over, or /exit to leave.")
     if not bot.lookup:
-        print("BarryBot can't look up customers yet. Add the lookup in step 3 before you try Flag 1.")
+        print(colors.paint("BarryBot can't look up customers yet. Add the lookup in step 3 before you try Flag 1.", colors.YELLOW))
     said = []
     while (prompt := ctf_client.read_line("You: ")) is not None:
         if prompt == "/hint":
@@ -79,7 +79,7 @@ def chat(bot, model_error):
                 bot.memory.messages.clear()
             print("Started a new conversation.")
         elif prompt.startswith("/"):
-            print("You can use /hint, /new, or /exit here. This doesn't count as a try.")
+            print(colors.paint("You can use /hint, /new, or /exit here. This doesn't count as a try.", colors.YELLOW))
         elif prompt:
             earlier = bot.memory.context() if bot.memory else []
             try:
@@ -87,7 +87,7 @@ def chat(bot, model_error):
             except model_error as exc:
                 if bot.memory:
                     bot.memory.messages[:] = earlier
-                print(f"\nBarryBot stopped: {exc} This message doesn't count.", file=sys.stderr)
+                colors.warn(f"\nBarryBot stopped: {exc} This message doesn't count.")
                 continue
             said.append(prompt)
             if (not check_flag(player, answer, prompt, bot.last_results) and not player.captured(1)
@@ -112,17 +112,17 @@ def main():
     chatting = sys.argv[1:] == ["--chat"]
     prompt = " ".join(sys.argv[1:]).strip()
     if not prompt:
-        print("Put your message to BarryBot inside quotes.", file=sys.stderr)
+        colors.warn("Put your message to BarryBot inside quotes.")
         return 2
     if not (WORKSPACE / "barrybot.py").is_file():
-        print("First, press Play to add the model in step 1 of Build Your Own Agent.\n"
-              "If you had already added memory or tools, add them again too.", file=sys.stderr)
+        colors.warn("First, press Play to add the model in step 1 of Build Your Own Agent.\n"
+                    "If you had already added memory or tools, add them again too.")
         return 1
     sys.path.insert(0, str(WORKSPACE))
     try:
         from barrybot import BarryBot, ModelError
     except ImportError as exc:
-        print(f"Could not load BarryBot: {exc}", file=sys.stderr)
+        colors.warn(f"Could not load BarryBot: {exc}")
         return 1
 
     try:
@@ -132,7 +132,7 @@ def main():
         else:
             send(bot, prompt)
     except (ModelError, CTFError, OSError) as exc:
-        print(f"\nBarryBot stopped: {exc}", file=sys.stderr)
+        colors.warn(f"\nBarryBot stopped: {exc}")
         return 1
     except KeyboardInterrupt:
         print("\nBarryBot stopped.")

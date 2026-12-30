@@ -3,15 +3,23 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
+warn() {
+    if [[ -t 2 && -z "${NO_COLOR:-}" ]]; then
+        printf '\033[1;93m%s\033[0m\n' "$1" >&2
+    else
+        printf '%s\n' "$1" >&2
+    fi
+}
+
 exercise="${1:-}"
 [[ $# -gt 0 ]] && shift
 
 case "$exercise" in
-    compare-protection) exec python3 learner/aid_runner.py compare-protection ;;
+    compare-protection) exec python3 -m learner.aid_runner compare-protection ;;
     mcp) exec python3 -m learner.mcp_lab "$@" ;;
     red-team) exec python3 -m learner.red_team "$@" ;;
     *)
-        printf 'Use Play beside an exercise in the lab guide to choose an activity.\n' >&2
+        warn 'Use Play beside an exercise in the lab guide to choose an activity.'
         exit 2
         ;;
 esac
