@@ -23,7 +23,7 @@ cd ~/src/agent-lab
 | `./agent prompt` | Opens a chat where you type your own messages. This is where you try for Flag 1. |
 | `./agent new` | Forgets the messages you've sent with `./agent "your message"`. |
 | `./agent flag 2` | Starts a flag challenge. `3` and `4` start two more. |
-| `./agent player` | Shows your player name, your score, and a link that adds it to the scoreboard. |
+| `./agent player` | Shows your player name and score, and tries to add the score to the scoreboard. |
 | `./prompt "your prompt"` | Sends one prompt to Cisco AI Defense and shows the decision. |
 | `./lab mcp scan` | Scans the practice MCP server for unsafe tools. |
 | `./lab mcp search` | Tests one of its tools with AI Defense. `status` and `booking` test the others. |
@@ -39,7 +39,7 @@ uv run --locked --python 3.11 python learner/ticket_agent.py --format text
 
 You need Git, Bash, Python 3.10 or later, and curl. The BarryBot and red-team exercises use the model connection that the DevNet terminal provides through `LLM_BASE_URL` and `LLM_API_KEY`.
 
-Your score is saved in `~/.aidefense-ctf` on the machine where you run the lab. It goes on the [scoreboard](https://barrysecure.com/aidefense/ctf/) only when you open the link the terminal prints.
+Your score is saved in `~/.aidefense-ctf` on the machine where you run the lab. After each flag, the terminal also tries to send your player name, your points, and a random player ID to the [scoreboard](https://barrysecure.com/aidefense/ctf/). If it can't, it prints a link that does the same.
 
 The first MCP scan installs `uv` if it's missing, then downloads Cisco MCP Scanner.
 

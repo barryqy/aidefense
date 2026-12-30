@@ -1,6 +1,7 @@
 """Capture flags in the terminal and keep score."""
 
 import argparse
+import json
 import sys
 
 try:
@@ -11,7 +12,7 @@ except ImportError:
 from . import aid_runner, colors
 from .flags import (
     ANSWER_POINTS, EXAMPLE_PROMPTS, FLAG_COUNT, FLAG_POINTS, HINT_COST, HINTS, MAX_TRIES,
-    CTFError, Player, prompt_words,
+    SCOREBOARD_URL, CTFError, Player, prompt_words,
 )
 
 
@@ -62,10 +63,34 @@ def count(points):
     return "1 point" if points == 1 else f"{points} points"
 
 
+def send_score(player):
+    """Add the score to the scoreboard. Return the name it's under, or None if it wasn't added."""
+    score = json.dumps({"name": player.name, "id": player.id, "points": player.points()})
+    try:
+        body, status, _, _ = aid_runner.curl_request([
+            "--connect-timeout", "4", "--max-time", "8", "--max-filesize", "4096",
+            # The scoreboard only takes scores that name its own address.
+            "--header", f"Origin: {SCOREBOARD_URL.removesuffix('/aidefense/ctf/')}",
+            "--header", "Content-Type: application/json", "--data-binary", "@-", f"{SCOREBOARD_URL}api/claim",
+        ], score)
+        added = json.loads(body) if status == "200" else None
+    except (aid_runner.DemoError, ValueError, RecursionError, KeyboardInterrupt):
+        return None  # The flag is already saved, so the link still works.
+    name = added.get("name") if isinstance(added, dict) else None
+    return aid_runner.terminal_text(name) if isinstance(name, str) else None
+
+
 def show_progress(player):
-    print(f"Score: {sum(player.points())} of {FLAG_COUNT * FLAG_POINTS} points")
-    label = "Add your score to the scoreboard" if any(player.points()) else "Scoreboard"
-    print(f"{label}: {colors.link(player.scoreboard_link())}")
+    print(f"Score: {sum(player.points())} of {FLAG_COUNT * FLAG_POINTS} points", flush=True)
+    link = colors.link(player.scoreboard_link())
+    if not any(player.points()):
+        print(f"Scoreboard: {link}")
+    elif name := send_score(player):
+        # Two learners can get the same random name, so the scoreboard may add a number to it.
+        print(f"You're on the scoreboard as {colors.paint(name, colors.GREEN)}: {link}")
+    else:
+        print(colors.paint("The terminal couldn't add your score. If you haven't added it yet, click this link:", colors.YELLOW))
+        print(link)
 
 
 def show_player(player):
